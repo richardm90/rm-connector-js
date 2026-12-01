@@ -17,8 +17,8 @@ npm run test:coverage
 # Performance benchmarks (requires a real IBM i; see below)
 IBMI_HOST=myibmi.com IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS npm run test:performance
 
-# Backend parity suite (requires a real IBM i)
-IBMI_HOST=myibmi.com IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS npm run test:parity
+# Backend parity suite (must run ON the IBM i, from a clone of this repo there)
+IBMI_HOST=localhost IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS npm run test:parity
 ```
 
 The default `npm test` only runs the hermetic unit suites in this directory. `tests/performance/` and `tests/parity/` are excluded from the default run via `testPathIgnorePatterns` in `jest.config.js` — they use separate Jest configs (`jest.perf.config.js` and `jest.parity.config.js`) that deliberately bypass the manual mocks in `tests/__mocks__/` so they can talk to real `@ibm/mapepire-js` and `idb-pconnector`.
@@ -52,7 +52,7 @@ Require a real IBM i. Run via `npm run test:performance`.
 
 ### Backend parity (`tests/parity/`)
 
-Require a real IBM i. Run via `npm run test:parity`. These run the same operations through both backends and compare the results to ensure semantic equivalence.
+Must run on the IBM i itself, from a clone of this repo with `npm install` run there: every test uses both backends, and the idb backend only works on IBM i. Run via `npm run test:parity`, with `IBMI_HOST=localhost` pointing at the mapepire server on the same system. These run the same operations through both backends and compare the results to ensure semantic equivalence.
 
 ## Mocking Strategy
 

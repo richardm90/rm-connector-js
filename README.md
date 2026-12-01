@@ -455,18 +455,22 @@ These integration tests run the same operations against both the mapepire and id
 - Combined JDBCOptions
 
 The parity tests require:
-- Running on IBM i (for the idb backend)
-- A running mapepire server on the target system
+- **Running on IBM i**, from a clone of this repo on the IBM i with `npm install` run there. Every test uses both backends, and the idb backend only works on IBM i (npm skips `idb-pconnector` and `idb-connector` elsewhere), so the suite cannot run from a workstation.
+- A running mapepire server on the same system (`IBMI_HOST=localhost` then points at it)
 - Environment variables for mapepire credentials
 
-```bash
-IBMI_HOST=myibmi.com IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS npm run test:parity
+On the IBM i, in the repo directory:
 
-# or ...
-export IBMI_HOST=myibmi.com IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS
+```bash
+IBMI_HOST=localhost IBMI_USER=MYUSER IBMI_PASSWORD=MYPASS npm run test:parity
+
+# or, to keep the password out of your shell history ...
+export IBMI_HOST=localhost IBMI_USER=MYUSER
+read -s -p "Password: " IBMI_PASSWORD; echo; export IBMI_PASSWORD
 npm run test:parity
 
 # To measure the practical ceiling for BLOB round-trips on each backend
+# - first set the credential environment variables, as above
 RM_RUN_SIZING=1 npm run test:parity -- --testNamePattern="BLOB-sizing"
 ```
 
