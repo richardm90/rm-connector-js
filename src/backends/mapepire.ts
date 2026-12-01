@@ -2,6 +2,7 @@ import { SQLJob, JDBCOptions, DaemonServer, States } from '@ibm/mapepire-js';
 import { BackendConnection } from './types';
 import { InitCommand, QueryOptions, RmQueryResult } from '../types';
 import { RmLogger } from '../logger';
+import { normaliseNumericColumns } from './numeric';
 
 export class MapepireBackend implements BackendConnection {
   private job!: SQLJob;
@@ -89,6 +90,12 @@ export class MapepireBackend implements BackendConnection {
         }
       }
     }
+
+    // Normalise numeric columns to the idb backend's per-column types and
+    // string formats (see ./numeric.ts). mapepire-js >= 1.0 otherwise returns
+    // a mix of numbers and strings within one column, depending on the value
+    // and the Node version.
+    normaliseNumericColumns(result.metadata?.columns as any, result.data as any);
 
     // Normalise BINARY/VARBINARY/BLOB values from mapepire's uppercase hex strings
     // to Node Buffer, matching the idb backend which returns Buffer natively.

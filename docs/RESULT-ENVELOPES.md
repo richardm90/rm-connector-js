@@ -134,12 +134,12 @@ FROM SYSIBM.SYSDUMMY1
     {
       "COL_SMALLINT": 32000,
       "COL_INT": 2147483000,
-      "COL_BIGINT": 9007199254740000,
+      "COL_BIGINT": "9007199254740000",
       "COL_DECIMAL": 12345.6789,
       "COL_NUMERIC": 98765.4321,
       "COL_REAL": 3.14,
       "COL_DOUBLE": 2.718281828459045,
-      "COL_DECFLOAT": 1.1,
+      "COL_DECFLOAT": "1.1",
       "COL_CHAR": "HELLO",
       "COL_VARCHAR": "World of DB2 for i",
       "COL_CLOB": "This is a CLOB",
@@ -246,8 +246,11 @@ Statement.fetchAll() -> (same row array as Statement.exec above)
 `SQLJob.execute(sql)` already returns a well-structured envelope; the
 `rm-connector-js` mapepire backend passes it straight through and only
 adds its own `job` field at the top level (in addition to the `job`
-nested under `metadata`). The one place the wrapper envelope diverges
-from the raw envelope is **date/time format** — `rm-connector-js`
+nested under `metadata`). The wrapper envelope diverges from the raw
+envelope in four places: **numeric types** (BIGINT, DECFLOAT and
+DECIMAL/NUMERIC above precision 15 become exact strings, other numeric
+columns become numbers, matching idb), **TIMESTAMP** format, **binary**
+columns (hex strings become `Buffer`), and **date/time format** — `rm-connector-js`
 injects `date format=iso`, `date separator=/`, `time format=iso`,
 `time separator=:` as defaults on the JDBCOptions
 before constructing the `SQLJob`, which matches what the idb backend

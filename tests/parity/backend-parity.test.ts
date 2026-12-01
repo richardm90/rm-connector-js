@@ -961,9 +961,9 @@ describeIf('Backend Parity', () => {
         expect(idbRes.data[0].COL_SMALLINT).toBe(32000);
         expect(idbRes.data[0].COL_INT).toBe(2147483000);
 
-        // BIGINT: idb returns string, mapepire returns number
+        // BIGINT: exact string on both backends
         expect(idbRes.data[0].COL_BIGINT).toBe('9007199254740000');
-        expect(mapRes.data[0].COL_BIGINT).toBe(9007199254740000);
+        expect(mapRes.data[0].COL_BIGINT).toBe('9007199254740000');
       });
     });
 
@@ -1247,9 +1247,10 @@ describeIf('Backend Parity', () => {
         expect(idbRes.data[0].COL_DECIMAL).toBe(0);
         expect(idbRes.data[0].COL_VARCHAR).toBe('');
 
-        // BIGINT: idb returns string, mapepire returns number
+        // BIGINT: exact string on both backends
         expect(idbRes.data[0].COL_BIGINT).toBe('-9007199254740000');
-        expect(mapRes.data[0].COL_BIGINT).toBe(-9007199254740000);
+        expect(mapRes.data[0].COL_BIGINT).toBe('-9007199254740000');
+        expect(mapRes.data[0].COL_DECIMAL).toBe(0);
 
         // DOUBLE: idb truncates to ~6 significant digits
         const idbDouble = idbRes.data[0].COL_DOUBLE;
@@ -1266,12 +1267,55 @@ describeIf('Backend Parity', () => {
         const sql = `SELECT COL_DF16, COL_DF34 FROM ${DT_TABLE} WHERE ROW_ID = 1`;
         const [idbRes, mapRes] = await Promise.all([idb.execute(sql), mapepire.execute(sql)]);
 
-        // idb returns DECFLOAT as strings (preserving full precision),
-        // mapepire returns as numbers (truncated to JS double precision)
+        // DECFLOAT is an exact string on both backends. Full DECFLOAT(34)
+        // precision on mapepire needs mapepire-js >= 1.0 on Node 22+.
+        expect(idbRes.data).toEqual(mapRes.data);
         expect(idbRes.data[0].COL_DF16).toBe('12345.6789');
-        expect(mapRes.data[0].COL_DF16).toBe(12345.6789);
         expect(idbRes.data[0].COL_DF34).toBe('98765432101234.5678901234567890');
-        expect(mapRes.data[0].COL_DF34).toBe(98765432101234.56);
+      });
+    });
+
+    // ----- Numeric edge values -----
+    //
+    // Each expression is chosen to trip a different mapepire-js 1.x shape
+    // (trailing zeros, values under 1, negatives, beyond 2^53, exponents) and
+    // checks that the mapepire backend returns exactly what idb returns.
+
+    it('numeric edge values match idb types and formats', async () => {
+      const exprs = [
+        'CAST(489.50 AS DECIMAL(9,2))',
+        'CAST(0 AS DECIMAL(9,2))',
+        'CAST(-0.5 AS DECIMAL(9,2))',
+        "CAST('123456789.123456' AS DECIMAL(15,6))",
+        'CAST(0.5 AS DECIMAL(31,2))',
+        'CAST(-0.5 AS DECIMAL(31,2))',
+        'CAST(0 AS DECIMAL(31,2))',
+        'CAST(12 AS DECIMAL(31,2))',
+        'CAST(-123.4 AS DECIMAL(31,2))',
+        "CAST('123456789012345678.12' AS DECIMAL(31,2))",
+        'CAST(42 AS NUMERIC(16,0))',
+        "CAST('123456789012345678901' AS NUMERIC(21,0))",
+        'CAST(42 AS BIGINT)',
+        'CAST(9007199254740993 AS BIGINT)',
+        'CAST(-9223372036854775808 AS BIGINT)',
+        'CAST(1.0 AS DECFLOAT(16))',
+        "CAST('1E+3' AS DECFLOAT(16))",
+        'CAST(0.00001 AS DECFLOAT(16))',
+        'CAST(1.50 AS DECFLOAT(34))',
+        "CAST('1E-10' AS DECFLOAT(34))",
+        'CAST(1E20 AS DOUBLE)',
+        'CAST(1E-7 AS DOUBLE)',
+      ];
+      await withBothBackends({}, async (idb, mapepire) => {
+        const mismatches: string[] = [];
+        for (const expr of exprs) {
+          const sql = `VALUES ${expr}`;
+          const [idbRes, mapRes] = await Promise.all([idb.execute(sql), mapepire.execute(sql)]);
+          const i = Object.values(idbRes.data[0])[0];
+          const m = Object.values(mapRes.data[0])[0];
+          if (i !== m) mismatches.push(`${expr}: idb ${JSON.stringify(i)} vs mapepire ${JSON.stringify(m)}`);
+        }
+        expect(mismatches).toEqual([]);
       });
     });
 

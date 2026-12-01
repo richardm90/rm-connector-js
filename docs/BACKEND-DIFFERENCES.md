@@ -54,16 +54,15 @@ SQL data type.
 |---|---|---|
 | **Query data** | Identical | Identical |
 | **String trimming** | `trimEnd()` (trailing only) | Trimmed by mapepire server |
-| **Numeric conversion** | Via `enableNumericTypeConversion(true)` | Native from mapepire |
+| **Numeric conversion** | Via `enableNumericTypeConversion(true)` | Wrapper normalises each column from result metadata to match idb (see Numeric types) |
 | **Column names** | Identical | Identical |
-| **Numeric values** | Identical (except BIGINT, DOUBLE) | Identical (except BIGINT, DOUBLE) |
-| **BIGINT type** | Returned as `string` | Returned as `number` |
+| **Numeric types** | SMALLINT, INTEGER, REAL, DOUBLE, and DECIMAL/NUMERIC up to precision 15 → `number`. BIGINT, DECFLOAT, and DECIMAL/NUMERIC above precision 15 → exact `string` in DB2 CLI format (`"12.00"`, `".50"`, `"-.50"`) | Same as idb. Exact strings for values past 2^53 need mapepire-js ≥ 1.0 on Node.js 22+; on older Node they arrive already rounded |
+| **Numeric values** | Identical (except DOUBLE) | Identical (except DOUBLE) |
 | **DOUBLE precision** | Truncated to ~6 significant digits | Full double precision (~15 digits) |
 | **NULL CLOB** | Returned as empty string `""` | Returned as `null` |
 | **BINARY/VARBINARY/BLOB reads** | Returned as Node `Buffer` (native from idb-pconnector) | Returned as Node `Buffer` (wrapper decodes the hex string mapepire-js returns) |
 | **Binary parameters (writes)** | Node `Buffer` passed straight to `Statement.bindParameters` | Node `Buffer` converted to lowercase hex string by the wrapper before being sent to mapepire-js |
 | **BOOLEAN** | Returned as native `true`/`false` (requires idb-connector ≥ 1.3.0, [idb-connector#213](https://github.com/IBM/nodejs-idb-connector/pull/213), installed by rm-connector-js as an optional dependency). Older versions return strings (`"TRUE"`, `"FALSE"` with trailing garbage bytes). JS `true`/`false` parameters bind correctly; integer `0`/`1` parameters fail with SQL0420 | Returned as native `true`/`false` |
-| **DECFLOAT** | Returned as `string` (preserves full precision) | Returned as `number` (truncated to JS double precision) |
 | **DATE format** | `YYYY-MM-DD` (ISO default forced) | `YYYY-MM-DD` (ISO default forced) |
 | **TIME format** | `HH.MM.SS` (DB2 ISO default forced — dots, not colons) | `HH.MM.SS` (DB2 ISO default forced — dots, not colons) |
 | **TIMESTAMP format** | `YYYY-MM-DD-HH.MM.SS.NNNNNN` (DB2 native) | `YYYY-MM-DD-HH.MM.SS.NNNNNN` (normalised from JT400 format to DB2 native) |

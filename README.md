@@ -44,6 +44,7 @@ npm install rm-connector-js
 ### Prerequisites
 
 - **Remote connections (mapepire):** Requires a Mapepire server running on your IBM i. See [@ibm/mapepire-js](https://www.npmjs.com/package/@ibm/mapepire-js) for details.
+- **Node.js version:** Node.js 22 or later is recommended for the mapepire backend. On older versions, BIGINT, DECFLOAT and large DECIMAL values beyond 2^53 are rounded before rm-connector-js receives them, and DECFLOAT loses its exact formatting (`"1.0"` becomes `"1"`). Column types are the same either way. See [docs/BACKEND-DIFFERENCES.md](docs/BACKEND-DIFFERENCES.md).
 - **Native connections (idb):** Requires running on IBM i with `idb-pconnector` available (included as an optional dependency, together with `idb-connector` ^1.3.0, which needs Node.js 20 or later). On other platforms npm skips both.
 
 ## Backend Selection

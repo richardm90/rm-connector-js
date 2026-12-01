@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **mapepire backend: numeric columns now follow the idb backend's types.** BIGINT, DECFLOAT and DECIMAL/NUMERIC with precision above 15 are returned as exact strings (previously numbers, rounded past 2^53). SMALLINT, INTEGER, REAL, DOUBLE and DECIMAL/NUMERIC up to precision 15 are always numbers. Large DECIMAL strings use DB2 CLI formatting, the same as idb: fixed scale, no leading zero (`"12.00"`, `".50"`, `"-.50"`). Callers using the mapepire backend that do arithmetic on BIGINT, DECFLOAT or large DECIMAL columns must now convert the strings themselves. The rule lives in `src/backends/numeric.ts` and is applied from result metadata.
+- `@ibm/mapepire-js` dependency raised from `^0.6.0` to `^1.1.1`. On its own, 1.x returns some DECIMAL values as strings and others as numbers in the same column, depending on the value and on the Node version ([mapepire-js#96](https://github.com/Mapepire-IBMi/mapepire-js/pull/96)); the normalisation above makes results consistent. Exact strings for values past 2^53 require Node.js 22 or later.
+
 ### Changed
 
 - Performance benchmark suite restructured around five scenarios. Renamed `tests/performance/backend-performance.test.ts` → `tests/performance/rm-backend-performance.test.ts` and added additional env vars so a single test file covers every rm-connector-js scenario. Removed three redundant benchmark files — their data is now produced from the consolidated test plus the existing native baseline. Moved `bench-runs.sh` into `tests/performance/` and rewrote phases. Output filenames now include a `loopback` / `remote` location label. The native baseline test now skips only the idb side when `idb-pconnector` is unavailable (e.g. when running from a workstation), so the mapepire side can still produce remote baseline data. Pool config: rm-connector-js (`RmPool`) grows on demand from 5 in increments of 5 up to `maxSize: 1000`. Native baseline pre-allocates 50 connections per backend for Pool — Promise.all (raw `Connection` objects round-robin for idb; `Pool` pre-sized at 50 for mapepire) because `DBPool.attach()` serialises pathologically under burst and the native mapepire `Pool` has no growth rate-limiter. Native idb Pool — sequential keeps `DBPool` since contention isn't an issue there. See `docs/PERFORMANCE-COMPARISON.md` for the new scenario layout.
@@ -21,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Parity tests: BIGINT and DECFLOAT now expected identical on both backends; new edge-value test compares 22 numeric expressions (trailing zeros, values under 1, negatives, beyond 2^53, DECFLOAT exponents) between backends. New unit suite `tests/numeric.test.ts`.
 - `BOOLEAN` columns now return native `true`/`false` on the idb backend (fixed upstream in [IBM/nodejs-idb-connector#213](https://github.com/IBM/nodejs-idb-connector/pull/213)), matching mapepire. `idb-connector` `^1.3.0` is now listed as an optional dependency beside `idb-pconnector`, so npm resolves one deduplicated 1.3.x copy that idb-pconnector shares. Note that idb-connector 1.3.x requires Node.js 20 or later on IBM i. Parity tests updated to assert identical BOOLEAN results and boolean parameter binding on both backends.
 - NULL stored-procedure OUT parameters now return `null` on the idb backend, matching mapepire (previously the type's zero value: `""` or `0`). This comes from idb-connector 1.3.x; parity test updated.
 - Parity test `ROLLBACK should revert uncommitted changes` now uses journaled tables in `PARITYTEST` instead of a DGTT. On some systems (seen on V7R5) a DGTT keeps rolled-back rows on both backends, so the old test failed for reasons unrelated to rm-connector-js.
