@@ -210,8 +210,9 @@ export class IdbBackend implements BackendConnection {
       // idb-pconnector's native bindParameters overwrites the first 16
       // bytes of the caller's Buffer with CLI length-indicator / metadata
       // bytes at every size tested (8 B upward), and additionally triggers
-      // a deterministic SIGSEGV at ~1 MiB without the copy. See
-      // examples/blob-sizing-idb.js for a standalone reproduction.
+      // a deterministic SIGSEGV at ~1 MiB without the copy. Upstream:
+      // IBM/nodejs-idb-connector#202 (closed as stale, unfixed; overwrite
+      // still reproduces on idb-connector 1.3.1).
       const safeParams = params.map(p => Buffer.isBuffer(p) ? Buffer.from(p) : p);
       await stmt.bindParameters(safeParams);
       // execute() returns output parameters as an array at runtime, but is typed as void

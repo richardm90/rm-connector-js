@@ -82,7 +82,7 @@ FROM SYSIBM.SYSDUMMY1
       },
       "COL_GRAPHIC": "TestGraph",
       "COL_VARGRAPHIC": "VarGraphic",
-      "COL_BOOLEAN": "TRUE"
+      "COL_BOOLEAN": true
     }
   ],
   "has_results": true,
@@ -193,8 +193,8 @@ There is no top-level `success`, `update_count`, `sql_state`, or
 Other notable differences versus the wrapper output: numeric columns
 come back as strings (the wrapper applies
 `enableNumericTypeConversion`), `CHAR` and `GRAPHIC` values are returned
-with their trailing spaces intact (the wrapper applies `trimEnd`), and
-`BOOLEAN` comes back as the string `"TRUE"`.
+with their trailing spaces intact (the wrapper applies `trimEnd`). `BOOLEAN` comes back as a native boolean with idb-connector
+≥ 1.3.0; older versions return the string `"TRUE"`.
 
 ### `Statement.exec(sql)`
 
@@ -229,7 +229,7 @@ with their trailing spaces intact (the wrapper applies `trimEnd`), and
     },
     "COL_GRAPHIC": "TestGraph ",
     "COL_VARGRAPHIC": "VarGraphic",
-    "COL_BOOLEAN": "TRUE"
+    "COL_BOOLEAN": true
   }
 ]
 ```

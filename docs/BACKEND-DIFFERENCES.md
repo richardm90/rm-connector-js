@@ -39,7 +39,7 @@ SQL data type.
 | **`type`** | absent | Present (`'VARCHAR'`, etc.) |
 | **`name`** | absent | Present (`'P_NAME'`, etc.) |
 | **`precision`/`scale`/`ccsid`** | absent | Present |
-| **NULL OUT parameter** | Returns zero value (`""` for string/date/CLOB, `0` for numeric) — idb-pconnector limitation | Returns `null` |
+| **NULL OUT parameter** | Returns `null` (requires idb-connector ≥ 1.3.0; older versions return the type's zero value: `""` for string/date/LOB, `0` for numeric) | Returns `null` |
 
 ## Error Messages
 
@@ -62,7 +62,7 @@ SQL data type.
 | **NULL CLOB** | Returned as empty string `""` | Returned as `null` |
 | **BINARY/VARBINARY/BLOB reads** | Returned as Node `Buffer` (native from idb-pconnector) | Returned as Node `Buffer` (wrapper decodes the hex string mapepire-js returns) |
 | **Binary parameters (writes)** | Node `Buffer` passed straight to `Statement.bindParameters` | Node `Buffer` converted to lowercase hex string by the wrapper before being sent to mapepire-js |
-| **BOOLEAN** | Returned as strings (`"TRUE"`, `"FALSE"`) — pending [idb-connector#191](https://github.com/IBM/nodejs-idb-connector/pull/191) for buffer fix | Returned as native `true`/`false` |
+| **BOOLEAN** | Returned as native `true`/`false` (requires idb-connector ≥ 1.3.0, [idb-connector#213](https://github.com/IBM/nodejs-idb-connector/pull/213), installed by rm-connector-js as an optional dependency). Older versions return strings (`"TRUE"`, `"FALSE"` with trailing garbage bytes). JS `true`/`false` parameters bind correctly; integer `0`/`1` parameters fail with SQL0420 | Returned as native `true`/`false` |
 | **DECFLOAT** | Returned as `string` (preserves full precision) | Returned as `number` (truncated to JS double precision) |
 | **DATE format** | `YYYY-MM-DD` (ISO default forced) | `YYYY-MM-DD` (ISO default forced) |
 | **TIME format** | `HH.MM.SS` (DB2 ISO default forced — dots, not colons) | `HH.MM.SS` (DB2 ISO default forced — dots, not colons) |
@@ -148,8 +148,9 @@ what to expect every time.
   native DB2 CLI driver, and returned directly on reads. The wrapper
   defensively copies each `Buffer` parameter before binding to work around
   memory-safety bugs in idb-connector's native parameter binding (tracked
-  upstream as [IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202);
-  fix in progress). Without the copy:
+  upstream as [IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202),
+  which was closed as stale on 2026-11-20 without a fix; the caller-buffer
+  overwrite still reproduces on idb-connector 1.3.1). Without the copy:
   - the first 16 bytes of the caller's `Buffer` are overwritten with CLI
     length-indicator bytes at every size tested (8 B upward) — the server-side
     row is correct, but the caller's `Buffer` is silently clobbered after the

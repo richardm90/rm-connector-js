@@ -716,34 +716,63 @@ describeIf('Backend Parity', () => {
     });
 
     it('ROLLBACK should revert uncommitted changes', async () => {
-      await withBothBackends(
-        { JDBCOptions: { 'auto commit': false, 'transaction isolation': 'read committed' } },
-        async (idb, mapepire) => {
-          const createSql = `DECLARE GLOBAL TEMPORARY TABLE PARITY_RBK (
+      // Uses real tables in a journaled schema rather than a DGTT: on some
+      // systems (seen on V7R5) a DGTT keeps rolled-back rows on both backends,
+      // which says nothing about rm-connector-js. CREATE SCHEMA creates a
+      // journal, so tables created in it are journaled and honour ROLLBACK.
+      // One table per backend so the two transactions cannot interfere.
+      const tables = { idb: `${SHARED_LIB}.PARITY_RBK_IDB`, mapepire: `${SHARED_LIB}.PARITY_RBK_MAP` };
+
+      const setup = new RmConnection({ backend: 'idb' });
+      await setup.init(true);
+      try {
+        try {
+          await setup.execute(`CREATE SCHEMA ${SHARED_LIB}`);
+        } catch (e: any) {
+          if (!e?.message?.includes('SQLCODE=-601')) throw e;
+        }
+        for (const t of Object.values(tables)) {
+          await setup.execute(`CREATE OR REPLACE TABLE ${t} (
             ID INT, NAME VARCHAR(20)
-          ) ON COMMIT PRESERVE ROWS WITH REPLACE`;
-          const insertSql = 'INSERT INTO SESSION.PARITY_RBK VALUES (?, ?)';
-          const selectSql = 'SELECT ID, NAME FROM SESSION.PARITY_RBK ORDER BY ID';
+          ) ON REPLACE DELETE ROWS`);
+        }
+      } finally {
+        await setup.close();
+      }
 
-          for (const conn of [idb, mapepire]) {
-            await conn.execute(createSql);
-            await conn.execute(insertSql, { parameters: [1, 'Alice'] });
-            await conn.execute('COMMIT');
-            await conn.execute(insertSql, { parameters: [2, 'Bob'] });
-            await conn.execute('ROLLBACK');
-          }
+      try {
+        await withBothBackends(
+          { JDBCOptions: { 'auto commit': false, 'transaction isolation': 'read committed' } },
+          async (idb, mapepire) => {
+            const run = async (conn: RmConnection, table: string) => {
+              await conn.execute(`INSERT INTO ${table} VALUES (?, ?)`, { parameters: [1, 'Alice'] });
+              await conn.execute('COMMIT');
+              await conn.execute(`INSERT INTO ${table} VALUES (?, ?)`, { parameters: [2, 'Bob'] });
+              await conn.execute('ROLLBACK');
+              return conn.execute(`SELECT ID, NAME FROM ${table} ORDER BY ID`);
+            };
 
-          const [idbRes, mapRes] = await Promise.all([
-            idb.execute(selectSql),
-            mapepire.execute(selectSql),
-          ]);
+            const [idbRes, mapRes] = await Promise.all([
+              run(idb, tables.idb),
+              run(mapepire, tables.mapepire),
+            ]);
 
-          expect(normalise(idbRes)).toEqual(normalise(mapRes));
-          // Only the committed row should remain
-          expect(idbRes.data.length).toBe(1);
-          expect(idbRes.data[0].NAME).toBe('Alice');
-        },
-      );
+            expect(normalise(idbRes)).toEqual(normalise(mapRes));
+            // Only the committed row should remain
+            expect(idbRes.data).toEqual([{ ID: 1, NAME: 'Alice' }]);
+          },
+        );
+      } finally {
+        const teardown = new RmConnection({ backend: 'idb' });
+        await teardown.init(true);
+        try {
+          for (const t of Object.values(tables)) await teardown.execute(`DROP TABLE ${t}`);
+        } catch (e) {
+          // Best-effort; the suite-level afterAll drops the schema anyway
+        } finally {
+          await teardown.close();
+        }
+      }
     });
 
     it('failed statement should not corrupt transaction state', async () => {
@@ -1280,26 +1309,30 @@ describeIf('Backend Parity', () => {
         finally { await teardown.close(); }
       });
 
-      // Note: idb-pconnector returns BOOLEAN as strings due to a buffer handling
-      // issue in nodejs-idb-connector. A fix for garbage bytes after "FALSE" is
-      // pending upstream: https://github.com/IBM/nodejs-idb-connector/pull/191
+      // Requires idb-connector >= 1.3.0 (IBM/nodejs-idb-connector#213). Older
+      // versions return BOOLEAN as strings, with trailing garbage after "FALSE".
       it('BOOLEAN true/false/null values match', async () => {
         if (!supported) return;
         await withBothBackends({}, async (idb, mapepire) => {
           const sql = `SELECT ROW_ID, COL_BOOL FROM ${BOOL_TABLE} ORDER BY ROW_ID`;
           const [idbRes, mapRes] = await Promise.all([idb.execute(sql), mapepire.execute(sql)]);
 
-          // mapepire returns native booleans
           expect(mapRes.data[0].COL_BOOL).toBe(true);
           expect(mapRes.data[1].COL_BOOL).toBe(false);
           expect(mapRes.data[2].COL_BOOL).toBeNull();
+          expect(idbRes.data).toEqual(mapRes.data);
+        });
+      });
 
-          // idb returns BOOLEAN as strings; pending upstream fix, FALSE may
-          // contain trailing garbage bytes so we use startsWith
-          expect(idbRes.data[0].COL_BOOL).toBe('TRUE');
-          expect(typeof idbRes.data[1].COL_BOOL).toBe('string');
-          expect(idbRes.data[1].COL_BOOL.startsWith('FALSE')).toBe(true);
-          expect(idbRes.data[2].COL_BOOL).toBeNull();
+      it('BOOLEAN parameter binding (true/false)', async () => {
+        if (!supported) return;
+        await withBothBackends({}, async (idb, mapepire) => {
+          const sql = `SELECT ROW_ID FROM ${BOOL_TABLE} WHERE COL_BOOL = ? ORDER BY ROW_ID`;
+          for (const v of [true, false]) {
+            const [idbRes, mapRes] = await Promise.all([idb.execute(sql, { parameters: [v] }), mapepire.execute(sql, { parameters: [v] })]);
+            expect(idbRes.data).toEqual(mapRes.data);
+            expect(idbRes.data).toEqual([{ ROW_ID: v ? 1 : 2 }]);
+          }
         });
       });
     });
@@ -1763,9 +1796,9 @@ describeIf('Backend Parity', () => {
     });
 
     it('NULL output parameter values across types', async () => {
-      // idb never returns null for NULL OUT params — it returns the type's
-      // zero value (empty string for string/date types, 0 for numerics).
-      // mapepire returns null for all types.
+      // Both backends return null for NULL OUT params. idb-connector < 1.3.0
+      // returned the type's zero value instead ("" for string/date/LOB, 0 for
+      // numerics); rm-connector-js now depends on ^1.3.0.
       const SP_NULL = `${SP_LIB}.PARITY_SP_NULL`;
       const setup = new RmConnection({ backend: 'idb' });
       await setup.init(true);
@@ -1814,46 +1847,10 @@ describeIf('Backend Parity', () => {
           const idbParms = (idbRes as any).output_parms;
           const mapParms = (mapRes as any).output_parms;
 
-          // mapepire returns null for all NULL OUT params
           for (let i = 1; i <= 11; i++) {
-            const mapVal = mapParms.find((p: any) => p.index === i);
-            expect(mapVal.value).toBeNull();
+            expect(mapParms.find((p: any) => p.index === i).value).toBeNull();
+            expect(idbParms.find((p: any) => p.index === i).value).toBeNull();
           }
-
-          // idb returns zero values instead of null:
-          // string/date/time/clob → empty string, numeric → 0
-          const idbVarchar = idbParms.find((p: any) => p.index === 1);
-          expect(idbVarchar.value).toBe('');
-
-          const idbInt = idbParms.find((p: any) => p.index === 2);
-          expect(idbInt.value).toBe(0);
-
-          const idbDecimal = idbParms.find((p: any) => p.index === 3);
-          expect(idbDecimal.value).toBe(0);
-
-          const idbDate = idbParms.find((p: any) => p.index === 4);
-          expect(idbDate.value).toBe('');
-
-          const idbClob = idbParms.find((p: any) => p.index === 5);
-          expect(idbClob.value).toBe('');
-
-          const idbSmallint = idbParms.find((p: any) => p.index === 6);
-          expect(idbSmallint.value).toBe(0);
-
-          const idbNumeric = idbParms.find((p: any) => p.index === 7);
-          expect(idbNumeric.value).toBe(0);
-
-          const idbChar = idbParms.find((p: any) => p.index === 8);
-          expect(idbChar.value).toBe('');
-
-          const idbTime = idbParms.find((p: any) => p.index === 9);
-          expect(idbTime.value).toBe('');
-
-          const idbTimestamp = idbParms.find((p: any) => p.index === 10);
-          expect(idbTimestamp.value).toBe('');
-
-          const idbBlob = idbParms.find((p: any) => p.index === 11);
-          expect(idbBlob.value).toBe('');
         });
       } finally {
         const teardown = new RmConnection({ backend: 'idb' });

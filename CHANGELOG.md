@@ -21,11 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `BOOLEAN` columns now return native `true`/`false` on the idb backend (fixed upstream in [IBM/nodejs-idb-connector#213](https://github.com/IBM/nodejs-idb-connector/pull/213)), matching mapepire. `idb-connector` `^1.3.0` is now listed as an optional dependency beside `idb-pconnector`, so npm resolves one deduplicated 1.3.x copy that idb-pconnector shares. Note that idb-connector 1.3.x requires Node.js 20 or later on IBM i. Parity tests updated to assert identical BOOLEAN results and boolean parameter binding on both backends.
+- NULL stored-procedure OUT parameters now return `null` on the idb backend, matching mapepire (previously the type's zero value: `""` or `0`). This comes from idb-connector 1.3.x; parity test updated.
+- Parity test `ROLLBACK should revert uncommitted changes` now uses journaled tables in `PARITYTEST` instead of a DGTT. On some systems (seen on V7R5) a DGTT keeps rolled-back rows on both backends, so the old test failed for reasons unrelated to rm-connector-js.
 - Log messages: `Connected (mapepire-js)` → `Connected (mapepire)`, `Connected (idb-pconnector)` → `Connected (idb)`.
 - Clearer mapepire error when `creds` is missing or has the idb shape.
 - `RmConnection.backend` is overwritten with the resolved value at init (`'auto'` → `'mapepire'`/`'idb'`).
 - `RmPool` no longer synthesizes placeholder empty-string creds when `PoolOptions`/`creds` are omitted.
-- `BINARY`, `VARBINARY`, and `BLOB` columns now return Node `Buffer` on both backends (mapepire previously returned an uppercase hex string). Node `Buffer` is also accepted as a parameter for binary columns on both backends; the mapepire wrapper converts it to a lowercase hex binding transparently. The idb backend now unconditionally copies `Buffer` parameters before binding as a workaround for a native memory-safety bug in idb-connector ([IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202); fix in progress). See `docs/BACKEND-DIFFERENCES.md` for measured size ceilings (idb round-trips up to at least 128 MiB; mapepire tops out at ~24 MiB due to a 50 MiB server-side WebSocket message cap and the hex-encoding 2× overhead).
+- `BINARY`, `VARBINARY`, and `BLOB` columns now return Node `Buffer` on both backends (mapepire previously returned an uppercase hex string). Node `Buffer` is also accepted as a parameter for binary columns on both backends; the mapepire wrapper converts it to a lowercase hex binding transparently. The idb backend now unconditionally copies `Buffer` parameters before binding as a workaround for a native memory-safety bug in idb-connector ([IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202), closed upstream as stale without a fix; still reproduces on idb-connector 1.3.1). See `docs/BACKEND-DIFFERENCES.md` for measured size ceilings (idb round-trips up to at least 128 MiB; mapepire tops out at ~24 MiB due to a 50 MiB server-side WebSocket message cap and the hex-encoding 2× overhead).
 
 ## [1.0.4] - 2026-04-16
 
