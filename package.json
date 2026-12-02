@@ -1,7 +1,7 @@
 {
   "name": "rm-connector-js",
   "description": "IBM i DB2 connector for Node.js — supports mapepire (remote) and idb-pconnector (native) backends",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
