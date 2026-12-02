@@ -123,18 +123,20 @@ RM_RUN_SIZING=1 npm run test:parity -- --testNamePattern="BLOB-sizing"
 | 128 MiB | 11.7 s / 4.8 s ⚠      | —                        |
 
 † The idb timings above are from a single clean run. Repeated runs on the same
-PASE host exhibited intermittent failures at every size marked ⚠ — silent byte
-corruption on readback at 16 MiB in one run, and native `SIGILL` / `SIGSEGV`
-crashes at 8 MiB on two further runs. Only the sub-8 MiB sizes round-tripped
-reliably across every run. Treat the reliable idb ceiling as roughly **1 MiB**
-on this host; the larger figures show what is *possible* on a good run, not
-what to expect every time.
+PASE host failed intermittently at the sizes marked ⚠: a corrupted comparison
+at 16 MiB in one run, and native `SIGILL` / `SIGSEGV` crashes at 8 MiB in
+others. Size is not the real trigger, though. These failures come from a memory
+bug in idb-connector's binary parameter binding (see below), which can hit at
+any size: on idb-connector 1.3.1, 100 inserts of 1 KiB in one process are
+enough to crash Node.js. The figures show what a run can achieve, not a safe
+limit.
 
-- **idb**: reliably round-trips up to at least 1 MiB. At ≥ 8 MiB the
-  round-trip is flaky — see [IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202)
-  for the underlying native-memory bug and the details further down this
-  section. The hard upper bound (on a good run) is driven by Node heap and
-  `Buffer.constants.MAX_LENGTH` rather than the driver.
+- **idb**: no size is reliably safe for `Buffer` parameters until
+  idb-connector includes the fix in
+  [IBM/nodejs-idb-connector#231](https://github.com/IBM/nodejs-idb-connector/pull/231)
+  (issue [#202](https://github.com/IBM/nodejs-idb-connector/issues/202)).
+  Reading binary columns is not affected. Apart from that bug, the upper bound
+  is set by the Node heap and `Buffer.constants.MAX_LENGTH`, not the driver.
 - **mapepire**: round-trips cleanly up to 24 MiB. 32 MiB fails with WebSocket
   close code 1009 "Resulting message size [52436992] is too large for
   configured max of [52428800]" — the server-side 50 MiB message cap. Since
@@ -144,22 +146,28 @@ what to expect every time.
 ### Why the two backends behave differently
 
 - **idb backend**: `Buffer` is passed through `Statement.bindParameters` to the
-  native DB2 CLI driver, and returned directly on reads. The wrapper
-  defensively copies each `Buffer` parameter before binding to work around
-  memory-safety bugs in idb-connector's native parameter binding (tracked
-  upstream as [IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202),
-  which was closed as stale on 2026-11-20 without a fix; the caller-buffer
-  overwrite still reproduces on idb-connector 1.3.1). Without the copy:
-  - the first 16 bytes of the caller's `Buffer` are overwritten with CLI
-    length-indicator bytes at every size tested (8 B upward) — the server-side
-    row is correct, but the caller's `Buffer` is silently clobbered after the
-    call;
-  - a payload of ~1 MiB causes a deterministic `SIGSEGV` during INSERT; and
-  - larger payloads occasionally come back corrupted in the middle of the
-    buffer (and on the server-side row), at a 16-byte window roughly 1 MiB
-    before the end of the payload.
-  The defensive copy fully neutralises the first two; the third is an
-  additional upstream symptom the copy doesn't cover.
+  native DB2 CLI driver, and returned directly on reads. Up to and including
+  idb-connector 1.3.1, binding a `Buffer` to a `BLOB`, `BINARY` or `VARBINARY`
+  parameter corrupts the Node.js heap
+  ([IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202)).
+  The driver points DB2 CLI at the `Buffer`'s own memory, then calls `free()`
+  on it after the statement, although Node.js still owns that memory and
+  frees it again later. The effects show up later and elsewhere:
+  - the caller's `Buffer` changes after the call (its first bytes, and for
+    larger values much more of it, are overwritten with unrelated data);
+  - Node.js crashes with `SIGSEGV` or `SIGILL`, often in unrelated code or at
+    exit; repeated 1 KiB inserts are enough; and
+  - occasionally the process hangs.
+
+  The data written to the database is correct, and so is data read back. The
+  wrapper copies each `Buffer` parameter before binding, but the copy does
+  **not** prevent any of this: the driver frees the copy's memory instead, and
+  the heap is corrupted the same way. (Earlier versions of this document said
+  the copy neutralised two of the symptoms; that was wrong.) The fix is
+  [IBM/nodejs-idb-connector#231](https://github.com/IBM/nodejs-idb-connector/pull/231),
+  which copies binary values into memory the driver owns. Until a release
+  includes it, avoid binding large or many `Buffer` parameters through the idb
+  backend, or use the mapepire backend for binary writes.
 - **mapepire backend**: every binary value goes through a lowercase hex-string
   intermediate in both directions. This introduces three limits:
   - **V8 `String::kMaxLength`** — roughly ~512 MB on 32-bit Node and ~1 GB on

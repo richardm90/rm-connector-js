@@ -206,13 +206,16 @@ export class IdbBackend implements BackendConnection {
     try {
       stmt.enableNumericTypeConversion(true);
       await stmt.prepare(sql);
-      // Defensive copy for Buffer parameters — unconditionally required.
-      // idb-pconnector's native bindParameters overwrites the first 16
-      // bytes of the caller's Buffer with CLI length-indicator / metadata
-      // bytes at every size tested (8 B upward), and additionally triggers
-      // a deterministic SIGSEGV at ~1 MiB without the copy. Upstream:
-      // IBM/nodejs-idb-connector#202 (closed as stale, unfixed; overwrite
-      // still reproduces on idb-connector 1.3.1).
+      // Copy Buffer parameters before binding. This does NOT make binary
+      // parameters safe. idb-connector <= 1.3.1 binds a Buffer by pointing
+      // DB2 CLI at the Buffer's own memory, then free()s that memory in
+      // freeSp() after the statement, although Node.js still owns it and
+      // frees it again later. The copy only means the driver frees the copy
+      // rather than the caller's Buffer; the heap is corrupted either way,
+      // so callers can still see their Buffers change and Node.js can
+      // crash (SIGSEGV/SIGILL), at any size — 100 inserts of 1 KiB are
+      // enough. Upstream: IBM/nodejs-idb-connector#202, fixed by #231.
+      // Remove this copy once the idb-connector minimum includes that fix.
       const safeParams = params.map(p => Buffer.isBuffer(p) ? Buffer.from(p) : p);
       await stmt.bindParameters(safeParams);
       // execute() returns output parameters as an array at runtime, but is typed as void

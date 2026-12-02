@@ -1154,15 +1154,17 @@ describeIf('Backend Parity', () => {
         expect(idbRead.data[0].DATA.equals(idbPayload)).toBe(true);
         expect(mapRead.data[0].DATA.equals(mapepirePayload)).toBe(true);
 
-        // 1 MiB round-trips — proves the defensive Buffer copy in idb.ts and
-        // the hex-encoding path in mapepire.ts both preserve bytes at size.
+        // 1 MiB round-trips — the idb Buffer path and the hex-encoding path
+        // in mapepire.ts both preserve bytes at size.
         expect(idbLargeRead.data[0].DATA.length).toBe(idbLargePayload.length);
         expect(mapLargeRead.data[0].DATA.length).toBe(mapepireLargePayload.length);
         expect(idbLargeRead.data[0].DATA.equals(idbLargePayload)).toBe(true);
         expect(mapLargeRead.data[0].DATA.equals(mapepireLargePayload)).toBe(true);
 
-        // Also verify the caller's Buffer was not mutated by the driver. This
-        // catches any regression of the defensive copy in IdbBackend.
+        // Also verify the caller's Buffer was not mutated by the driver. On
+        // idb-connector <= 1.3.1 this can fail intermittently whatever
+        // IdbBackend does: the driver corrupts the heap when binding Buffers
+        // (IBM/nodejs-idb-connector#202, fixed by #231).
         expect(idbLargePayload[0]).toBe(0xAB);
         expect(idbLargePayload[idbLargePayload.length - 1]).toBe(0xAB);
 
