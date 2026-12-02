@@ -5,16 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-02
 
 ### Breaking
 
 - **mapepire backend: numeric columns now follow the idb backend's types.** BIGINT, DECFLOAT and DECIMAL/NUMERIC with precision above 15 are returned as exact strings (previously numbers, rounded past 2^53). SMALLINT, INTEGER, REAL, DOUBLE and DECIMAL/NUMERIC up to precision 15 are always numbers. Large DECIMAL strings use DB2 CLI formatting, the same as idb: fixed scale, no leading zero (`"12.00"`, `".50"`, `"-.50"`). Callers using the mapepire backend that do arithmetic on BIGINT, DECFLOAT or large DECIMAL columns must now convert the strings themselves. The rule lives in `src/backends/numeric.ts` and is applied from result metadata.
 - `@ibm/mapepire-js` dependency raised from `^0.6.0` to `^1.1.1`. On its own, 1.x returns some DECIMAL values as strings and others as numbers in the same column, depending on the value and on the Node version ([mapepire-js#96](https://github.com/Mapepire-IBMi/mapepire-js/pull/96)); the normalisation above makes results consistent. Exact strings for values past 2^53 require Node.js 22 or later.
-
-### Changed
-
-- Performance benchmark suite restructured around five scenarios. Renamed `tests/performance/backend-performance.test.ts` → `tests/performance/rm-backend-performance.test.ts` and added additional env vars so a single test file covers every rm-connector-js scenario. Removed three redundant benchmark files — their data is now produced from the consolidated test plus the existing native baseline. Moved `bench-runs.sh` into `tests/performance/` and rewrote phases. Output filenames now include a `loopback` / `remote` location label. The native baseline test now skips only the idb side when `idb-pconnector` is unavailable (e.g. when running from a workstation), so the mapepire side can still produce remote baseline data. Pool config: rm-connector-js (`RmPool`) grows on demand from 5 in increments of 5 up to `maxSize: 1000`. Native baseline pre-allocates 50 connections per backend for Pool — Promise.all (raw `Connection` objects round-robin for idb; `Pool` pre-sized at 50 for mapepire) because `DBPool.attach()` serialises pathologically under burst and the native mapepire `Pool` has no growth rate-limiter. Native idb Pool — sequential keeps `DBPool` since contention isn't an issue there. See `docs/PERFORMANCE-COMPARISON.md` for the new scenario layout.
 
 ### Added
 
@@ -23,18 +19,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Backend selection now logged at `RmPool` construction and `RmPoolConnection` init.
 - `logPrefix` option on `RmConnectionOptions`; `RmPoolConnection` passes `Pool: <id> Connection: <index>`.
 - `examples/backend-connections.js` and `examples/pool-diagnostics.js`.
+- `BINARY`, `VARBINARY`, and `BLOB` columns now return Node `Buffer` on both backends (mapepire previously returned an uppercase hex string). Node `Buffer` is also accepted as a parameter for binary columns on both backends; the mapepire wrapper converts it to a lowercase hex binding transparently. On the idb backend, see Known issues below before binding `Buffer` parameters. See `docs/BACKEND-DIFFERENCES.md` for measured size ceilings (mapepire tops out at ~24 MiB due to a 50 MiB server-side WebSocket message cap and the hex-encoding 2× overhead).
 
 ### Changed
 
-- Parity tests: BIGINT and DECFLOAT now expected identical on both backends; new edge-value test compares 22 numeric expressions (trailing zeros, values under 1, negatives, beyond 2^53, DECFLOAT exponents) between backends. New unit suite `tests/numeric.test.ts`.
 - `BOOLEAN` columns now return native `true`/`false` on the idb backend (fixed upstream in [IBM/nodejs-idb-connector#213](https://github.com/IBM/nodejs-idb-connector/pull/213)), matching mapepire. `idb-connector` `^1.3.0` is now listed as an optional dependency beside `idb-pconnector`, so npm resolves one deduplicated 1.3.x copy that idb-pconnector shares. Note that idb-connector 1.3.x requires Node.js 20 or later on IBM i. Parity tests updated to assert identical BOOLEAN results and boolean parameter binding on both backends.
 - NULL stored-procedure OUT parameters now return `null` on the idb backend, matching mapepire (previously the type's zero value: `""` or `0`). This comes from idb-connector 1.3.x; parity test updated.
-- Parity test `ROLLBACK should revert uncommitted changes` now uses journaled tables in `PARITYTEST` instead of a DGTT. On some systems (seen on V7R5) a DGTT keeps rolled-back rows on both backends, so the old test failed for reasons unrelated to rm-connector-js.
 - Log messages: `Connected (mapepire-js)` → `Connected (mapepire)`, `Connected (idb-pconnector)` → `Connected (idb)`.
 - Clearer mapepire error when `creds` is missing or has the idb shape.
 - `RmConnection.backend` is overwritten with the resolved value at init (`'auto'` → `'mapepire'`/`'idb'`).
 - `RmPool` no longer synthesizes placeholder empty-string creds when `PoolOptions`/`creds` are omitted.
-- `BINARY`, `VARBINARY`, and `BLOB` columns now return Node `Buffer` on both backends (mapepire previously returned an uppercase hex string). Node `Buffer` is also accepted as a parameter for binary columns on both backends; the mapepire wrapper converts it to a lowercase hex binding transparently. The idb backend copies `Buffer` parameters before binding. **Known issue:** this does not protect against a memory bug in idb-connector ≤ 1.3.1 ([IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202), fixed by [#231](https://github.com/IBM/nodejs-idb-connector/pull/231)): the driver frees memory Node.js still owns, so binding `Buffer` parameters on the idb backend can corrupt caller Buffers and crash Node.js at any size. Earlier notes describing the copy as a workaround were wrong. See `docs/BACKEND-DIFFERENCES.md` for details and measured size ceilings (mapepire tops out at ~24 MiB due to a 50 MiB server-side WebSocket message cap and the hex-encoding 2× overhead).
+- Parity tests: BIGINT and DECFLOAT now expected identical on both backends; new edge-value test compares 22 numeric expressions (trailing zeros, values under 1, negatives, beyond 2^53, DECFLOAT exponents) between backends. New unit suite `tests/numeric.test.ts`.
+- Parity test `ROLLBACK should revert uncommitted changes` now uses journaled tables in `PARITYTEST` instead of a DGTT. On some systems (seen on V7R5) a DGTT keeps rolled-back rows on both backends, so the old test failed for reasons unrelated to rm-connector-js.
+- Performance benchmark suite restructured around five scenarios. Renamed `tests/performance/backend-performance.test.ts` → `tests/performance/rm-backend-performance.test.ts` and added additional env vars so a single test file covers every rm-connector-js scenario. Removed three redundant benchmark files — their data is now produced from the consolidated test plus the existing native baseline. Moved `bench-runs.sh` into `tests/performance/` and rewrote phases. Output filenames now include a `loopback` / `remote` location label. The native baseline test now skips only the idb side when `idb-pconnector` is unavailable (e.g. when running from a workstation), so the mapepire side can still produce remote baseline data. Pool config: rm-connector-js (`RmPool`) grows on demand from 5 in increments of 5 up to `maxSize: 1000`. Native baseline pre-allocates 50 connections per backend for Pool — Promise.all (raw `Connection` objects round-robin for idb; `Pool` pre-sized at 50 for mapepire) because `DBPool.attach()` serialises pathologically under burst and the native mapepire `Pool` has no growth rate-limiter. Native idb Pool — sequential keeps `DBPool` since contention isn't an issue there. See `docs/PERFORMANCE-COMPARISON.md` for the new scenario layout.
+
+### Known issues
+
+- **idb backend: binding `Buffer` parameters is unsafe with idb-connector ≤ 1.3.1.** The driver frees memory that Node.js still owns ([IBM/nodejs-idb-connector#202](https://github.com/IBM/nodejs-idb-connector/issues/202), fixed by [#231](https://github.com/IBM/nodejs-idb-connector/pull/231), not yet released), so binding a `Buffer` to a `BLOB`, `BINARY` or `VARBINARY` parameter can corrupt caller Buffers and crash Node.js at any size. Reading binary columns is not affected. The idb backend copies `Buffer` parameters before binding, but the copy does not prevent this. Use the mapepire backend for binary writes until a fixed idb-connector is released. See `docs/BACKEND-DIFFERENCES.md`.
 
 ## [1.0.4] - 2026-04-16
 
